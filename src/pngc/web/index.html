@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PNGC — Production PNG Compressor</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #131a2e;
+      --border: #253052;
+      --accent: #4f8cff;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem 1rem;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.75rem; }
+    p.sub { color: var(--muted); margin: 0 0 1.5rem; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.9rem;
+    }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.3rem; }
+    input, select {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d1426;
+      color: var(--text);
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 2.2rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone.drag { border-color: var(--accent); background: rgba(79, 140, 255, 0.08); }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.65rem 1.2rem;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.8rem;
+      margin: 1rem 0;
+    }
+    .stat {
+      background: #0d1426;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.9rem;
+      min-width: 130px;
+    }
+    .stat small { display: block; color: var(--muted); font-size: 0.75rem; }
+    .stat strong { font-size: 1.05rem; }
+    .compare-wrap {
+      position: relative;
+      width: 100%;
+      max-height: 480px;
+      overflow: hidden;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: repeating-conic-gradient(#1b233d 0% 25%, #11172a 0% 50%) 50% / 20px 20px;
+      user-select: none;
+    }
+    .compare-wrap img { display: block; width: 100%; height: auto; max-height: 480px; object-fit: contain; }
+    .compare-after {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      clip-path: inset(0 0 0 50%);
+    }
+    .divider {
+      position: absolute;
+      top: 0; bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: #fff;
+      box-shadow: 0 0 6px rgba(0,0,0,0.8);
+      pointer-events: none;
+    }
+    .slider-row { margin-top: 0.75rem; display: flex; align-items: center; gap: 0.8rem; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>PNGC Compression Studio</h1>
+    <p class="sub">Lossless &amp; SSIM-bounded perceptual lossy PNG compression with live before/after inspection.</p>
+
+    <div class="panel grid">
+      <div>
+        <label for="apiKey">API Key (Bearer / X-API-Key)</label>
+        <input id="apiKey" type="password" placeholder="pngc_live_..." />
+      </div>
+      <div>
+        <label for="preset">Preset</label>
+        <select id="preset">
+          <option value="fast">fast (lossless -o2)</option>
+          <option value="balanced" selected>balanced (lossless -o4)</option>
+          <option value="max">max (lossless + zopfli)</option>
+          <option value="forensic">forensic (bit-exact + all metadata)</option>
+          <option value="lossy-high">lossy-high (SSIM &ge; 0.98)</option>
+          <option value="lossy-balanced">lossy-balanced (SSIM &ge; 0.95)</option>
+          <option value="lossy-aggressive">lossy-aggressive (SSIM &ge; 0.90)</option>
+        </select>
+      </div>
+      <div>
+        <label for="keepMeta">Metadata</label>
+        <select id="keepMeta">
+          <option value="none" selected>Strip all metadata</option>
+          <option value="color">Keep ICC / color chunks</option>
+          <option value="all">Keep all metadata</option>
+        </select>
+      </div>
+      <div>
+        <label for="maxColors">Max Colors (Lossy)</label>
+        <input id="maxColors" type="number" min="2" max="256" value="256" />
+      </div>
+    </div>
+
+    <div class="panel">
+      <div id="dropzone" class="dropzone">
+        <strong>Drop a PNG file here</strong> or click to browse
+        <input id="fileInput" type="file" accept="image/png" class="hidden" />
+      </div>
+      <p id="status" style="color: var(--muted); margin-top: 0.8rem;"></p>
+    </div>
+
+    <div id="results" class="panel hidden">
+      <div class="stats">
+        <div class="stat"><small>Original</small><strong id="sOrig">-</strong></div>
+        <div class="stat"><small>Compressed</small><strong id="sComp">-</strong></div>
+        <div class="stat"><small>Savings</small><strong id="sSav" style="color: var(--ok);">-</strong></div>
+        <div class="stat"><small>SSIM Score</small><strong id="sSsim">-</strong></div>
+        <div class="stat"><small>Mode</small><strong id="sMode">-</strong></div>
+        <div class="stat"><small>SHA-256</small><strong id="sHash">-</strong></div>
+        <div class="stat"><small>Time</small><strong id="sMs">-</strong></div>
+      </div>
+      <p id="quotaWarn" class="hidden" style="color: #fbbf24; margin: 0 0 0.75rem; font-size: 0.9rem;"></p>
+
+      <div class="compare-wrap" id="compareBox">
+        <img id="imgBefore" alt="Original PNG" />
+        <div class="compare-after" id="afterLayer">
+          <img id="imgAfter" alt="Compressed PNG" />
+        </div>
+        <div class="divider" id="divider"></div>
+      </div>
+      <div class="slider-row">
+        <span style="font-size:0.85rem;color:var(--muted);">Before</span>
+        <input id="splitSlider" type="range" min="0" max="100" value="50" style="flex:1;" />
+        <span style="font-size:0.85rem;color:var(--muted);">After</span>
+        <a id="downloadBtn" download="compressed.png"><button type="button">Download PNG</button></a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const keyInput = document.getElementById("apiKey");
+    keyInput.value = sessionStorage.getItem("pngc_api_key") || "";
+    keyInput.addEventListener("input", () => sessionStorage.setItem("pngc_api_key", keyInput.value));
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const statusEl = document.getElementById("status");
+    const splitSlider = document.getElementById("splitSlider");
+    const afterLayer = document.getElementById("afterLayer");
+    const divider = document.getElementById("divider");
+
+    splitSlider.addEventListener("input", () => {
+      const pct = splitSlider.value;
+      afterLayer.style.clipPath = `inset(0 0 0 ${pct}%)`;
+      divider.style.left = `${pct}%`;
+    });
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length) handleFile(fileInput.files[0]);
+    });
+
+    async function handleFile(file) {
+      const apiKey = keyInput.value.trim();
+      if (!apiKey) { statusEl.textContent = "Enter your API key first."; return; }
+      statusEl.textContent = `Compressing ${file.name}...`;
+
+      const form = new FormData();
+      form.append("file", file);
+      form.append("preset", document.getElementById("preset").value);
+      form.append("keep_metadata", document.getElementById("keepMeta").value);
+      form.append("max_colors", document.getElementById("maxColors").value);
+      form.append("output", "binary");
+
+      const resp = await fetch("/v1/compress", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${apiKey}` },
+        body: form,
+      });
+
+      if (!resp.ok) {
+        const err = await resp.text();
+        statusEl.textContent = `Error ${resp.status}: ${err}`;
+        return;
+      }
+
+      const blob = await resp.blob();
+      const origUrl = URL.createObjectURL(file);
+      const compUrl = URL.createObjectURL(blob);
+
+      document.getElementById("imgBefore").src = origUrl;
+      document.getElementById("imgAfter").src = compUrl;
+      document.getElementById("downloadBtn").href = compUrl;
+      document.getElementById("downloadBtn").download = file.name.replace(/\.png$/i, ".min.png");
+
+      document.getElementById("sOrig").textContent = `${resp.headers.get("X-Original-Size")} B`;
+      document.getElementById("sComp").textContent = `${resp.headers.get("X-Compressed-Size")} B`;
+      document.getElementById("sSav").textContent = `${resp.headers.get("X-Savings-Percent")}%`;
+      document.getElementById("sSsim").textContent = resp.headers.get("X-Quality-Score");
+      document.getElementById("sMode").textContent = resp.headers.get("X-Compression-Mode");
+      const outHash = resp.headers.get("X-Output-SHA256") || "";
+      document.getElementById("sHash").textContent = outHash ? `${outHash.slice(0, 12)}...` : "-";
+      document.getElementById("sMs").textContent = `${resp.headers.get("X-Processing-Ms")} ms`;
+
+      const qw = resp.headers.get("X-Quota-Warning");
+      const qPct = resp.headers.get("X-Quota-Used-Percent");
+      const qEl = document.getElementById("quotaWarn");
+      if (qw && qw !== "none") {
+        qEl.textContent = `Quota warning (${qw}): ${qPct}% of monthly quota used.`;
+        qEl.classList.remove("hidden");
+      } else {
+        qEl.classList.add("hidden");
+      }
+
+      document.getElementById("results").classList.remove("hidden");
+      statusEl.textContent = "Done.";
+    }
+  </script>
+</body>
+</html>

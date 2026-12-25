@@ -1,0 +1,75 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pngc
+      POSTGRES_USER: pngc
+      POSTGRES_PASSWORD: pngc_dev_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pngc"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PNGC_ENVIRONMENT: prod
+      PNGC_ADMIN_SECRET: ${PNGC_ADMIN_SECRET:-replace-with-strong-random-admin-secret}
+      PNGC_DATABASE_URL: postgresql+psycopg2://pngc:pngc_dev_password@postgres:5432/pngc
+      PNGC_REDIS_URL: redis://redis:6379/0
+      PNGC_STORAGE_BACKEND: local
+      PNGC_LOCAL_STORAGE_DIR: /app/data/blobs
+      PNGC_REQUIRE_HTTPS_DOCS: "false"
+    volumes:
+      - blobdata:/app/data/blobs
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "pngc.cli.main", "worker"]
+    environment:
+      PNGC_ENVIRONMENT: prod
+      PNGC_DATABASE_URL: postgresql+psycopg2://pngc:pngc_dev_password@postgres:5432/pngc
+      PNGC_REDIS_URL: redis://redis:6379/0
+      PNGC_STORAGE_BACKEND: local
+      PNGC_LOCAL_STORAGE_DIR: /app/data/blobs
+    volumes:
+      - blobdata:/app/data/blobs
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+
+volumes:
+  pgdata:
+  blobdata:

@@ -1,0 +1,1 @@
+"""PNG compression engine package."""
